@@ -1,0 +1,114 @@
+<!-- workflow wf_1f2a9d3f-60c, adversarially verified: 38 claims ok, 10 corrected -->
+
+# D3DMetal (GPTK 4) on the free WineHQ 11.15 engine
+
+## Verdict
+- **[inf]** Maxyme's comment says libd3dshared looks up the `macdrv_functions` table (`re/src/fork-maxyme-gptk4/overlay-shim/overlay_shim.m:921-924`, `README-GPTK4.md:53-55`). **[obs]** Leon's export, which already makes DXMT work, has the same 9 slots in the same order and puts the view at the same +0x18 win_data offset as Maxyme's bridge. **[inf]** One table can probably serve both backends.
+- **[obs]** Wine searches the runner's own `lib/wine` before anything in `WINEDLLPATH`. **[inf]** So the hard part is where the DLLs go: D3DMetal needs its own cloned runner tree, picked per game through `CX_GRAPHICS_BACKEND`.
+- **[unk]** Open gates: whether GPTK4 ships Wine-side DLLs, unixlib ABI compatibility, any other `macdrv_*` lookups, and Rosetta thread-state setup (§7).
+
+## 1. What libd3dshared needs from winemac
+- **[inf]** It calls `dlsym(RTLD_DEFAULT,"macdrv_functions")` and asserts the result is non-NULL at `shared.mm:605`. This comes from Maxyme's comment and README, not from the binary (`overlay_shim.m:921-924`, `README-GPTK4.md:53-55`).
+- **[obs]** Maxyme supplies 9 non-NULL pointers in a 32-slot array terminated by NULL (`overlay_shim.m:1079-1089`). Its win_data has `client_cocoa_view` at +0x18 (`:931-933`). How many slots libd3dshared reads is **[unk]**.
+- **[obs]** Stock Wine 11.15 has no `macdrv_functions` and no `CX_APPLEGPTK` (grep of `src/engine/scratch/wine/dlls` is empty). Its struct keeps `client_view` at +0x10 (`scratch/wine/dlls/winemac.drv/macdrv.h:180-184`), so Leon translates it (`src/engine/winemac-patch/dxmt_export.c:17-24`).
+- **[obs]** Upstream commit 5f25620 exports `CX_APPLEGPTK_LIBD3DSHARED_PATH` only for CrossOver's Rosetta thread-state setup (`re/src/notproton/dylib/feats/compat_run.sh:40-43`, `:1362`). WineHQ never reads it. **[inf]** It is harmless on the free engine, but WineHQ also never does that thread-state setup (gate in §7).
+- **[obs]** winemac's unixlib is loaded through `dllmain.c:395` → `virtual.c:6182` → `dlopen(…, RTLD_NOW)` at `scratch/wine/dlls/ntdll/unix/virtual.c:866`. **[inf]** Without `RTLD_LOCAL`, macOS treats the library as global, so `RTLD_DEFAULT` finds Leon's export.
+
+## 2. Can one `macdrv_functions` serve both?
+
+| Slot | Leon (`dxmt_export.c:64-88`) | Maxyme (`overlay_shim.m:936-1089`) |
+|---|---|---|
+| 0 init | `void(BOOL)` no-op (`:60-62`) | `int(int)`, returns 0 |
+| 1 get_win_data | calloc'd copy of Wine's real data; holds Wine's lock and creates the client surface on demand (`:26-51`) | calloc'd copy with only the view filled in |
+| 2 release | releases the lock, then frees (`:53-58`) | free |
+| 3 | real `macdrv_get_cocoa_window` | void stub |
+| 4–8 | Wine's metal device and view calls | ObjC re-implementations (slot 5 is a no-op) |
+
+- **[obs]** The slot order and the +0x18 offset match. **[inf]** Leon's slots are a functional superset of Maxyme's, except for slot 0's return type.
+- **[obs]** Maxyme looks the view up with `macdrv_get_client_cocoa_view` / `macdrv_get_cocoa_view` (`overlay_shim.m:950-951`). Neither function exists in Wine 11.15. **[inf]** On our engine it would hand D3DMetal a NULL view.
+- **[obs]** Wine's `get_win_data` takes `win_data_mutex` (`window.c:199`) and holds it until `release_win_data` (`:212-215`). **[inf]** Leon's version keeps Wine's locking; Maxyme's does not lock.
+- **Do not port Maxyme's shim.**
+  - **[inf]** It is loaded through `DYLD_INSERT_LIBRARIES` (`src/engine/dylib/feats/compat_run.sh:1307-1311`), so its export would shadow winemac's.
+  - **[obs]** Our `src/engine/overlay-shim/overlay_shim.m` has no `macdrv` symbol.
+- **Small risk [inf]:** if libd3dshared checks slot 0's return value, Leon's void function leaves it undefined. The fix is to make it return 0.
+
+## 3. Where the D3DMetal files live
+**Constraint [obs]:**
+- `dll_paths[0]` is the runner's own `lib/wine`, found from the realpath of ntdll.so. `WINEDLLPATH` entries are searched only after it (`loader.c:304`, `:309`, `:386-396`). The comment at `compat_run.sh:61` doesn't cover this case.
+- DXMT has already overwritten `x86_64-windows/{dxgi,d3d11,d3d10core}.dll` (`FreeEngine.swift:55-63`, `:165-173`).
+- A builtin-marked DLL with an `=n` override is refused (`loader.c:1263-1266`).
+
+So D3DMetal needs its own tree:
+- **User import, never modified:** `~/Library/Application Support/notproton/gptk/lib/` ← `ditto` of the DMG's `redist/lib/`. Locate it the same way as `setup-gptk4.sh:231-233` and `:285-288`. Nothing from GPTK goes into the app bundle or any download.
+- **Variant runner:** `runners/d3dmetal-<build>/CrossOver`.
+  - Make it with `cp -c -p -R` of `runners/crossover-<build>/CrossOver`. This is an APFS clone like `RunnerInstaller.swift:245`; `-p` keeps the `wine.inf` mtime that `compat_run.sh:170` checks.
+  - Clone-copy the import's `external/` into `lib/external/`, and its `wine/x86_64-{windows,unix}/*` on top of the variant. Never let it overwrite `winemac.so` (`FreeEngine.swift:70`), `ntdll.dll` or `lsteamclient.*`.
+  - Add the link `lib/wine/x86_64-unix/D3DMetal.framework → ../../external/D3DMetal.framework` (`setup-gptk4.sh:336-337`).
+- The name must not start with `crossover-`, so it stays out of `compat_run.sh:173` and `RunnerStore.swift:47-48`.
+- **[inf]** `i386-windows` keeps DXMT's files, so 32-bit D3D11 games still run when D3DMetal is selected.
+
+## 4. Env vars and DLL overrides per backend
+
+| | d3dmetal | dxmt |
+|---|---|---|
+| `D3DM_MTL4` | default `1` (Maxyme `compat_run.sh:47`) | — |
+| `D3DM_SUPPORT_DXR` | default `1` (`:49`) | — |
+| `D3DM_ENABLE_METALFX` | from the "DLSS" toggle (`webpatch.c:218`). No default, unlike Maxyme's `1` at `:48` | cleared by the UI (`webpatch.c:213`) |
+| `ROSETTA_ADVERTISE_AVX` | per-game toggle (`webpatch.c:220`); Maxyme defaults it to `1` (`:50`) | same |
+| `d3d12,dxgi,d3d11,d3d10` | no override; the builtins come from the variant tree | DXMT's; d3d12 stays WineHQ's |
+| `nvapi64,nvngx` | `=n,b` when METALFX=1, otherwise `=d` | `=d` (`FreeEngine.swift:53-54`) |
+
+- **[obs]** Maxyme uses `nvapi64,nvngx=n,b` (`compat_run.sh:468`).
+- **[inf]** For builtin-marked files, `n,b` and `b` both become builtin-then-native (`loader.c:1263-1266`). If Apple's DLLs are not builtin-marked, the builtin search skips them (`virtual.c:3818`) and only `n` loads them (`loader.c:1280-1282`). So keep `n,b`.
+
+## 5. Per-game selection in compat_run.sh
+- **[obs]** The Graphics dropdown reads `CX_GRAPHICS_BACKEND` (`webpatch.c:186`), offers Automatic/D3DMetal/DXMT/DXVK/WineD3D (`:201-205`), and writes the choice into launch options (`:211-216`, `:182`).
+- **[obs]** `compat_run.sh:1383` forwards the variable, but nothing reads it. "Automatic" should stay DXMT.
+
+Insert after `compat_run.sh:43`, inside the range that `envcheck.sh:45` evals:
+```sh
+case "$np_build" in winehq-*)
+  np_backend=dxmt
+  d3dm="$np_support/runners/d3dmetal-$np_build/CrossOver"
+  if [ "${CX_GRAPHICS_BACKEND:-}" = d3dmetal ] && [ -d "$d3dm/lib/external/D3DMetal.framework" ]; then
+    CX_ROOT=$d3dm; export CX_ROOT; np_backend=d3dmetal
+  fi ;;
+esac
+```
+- The free build id is `winehq-11.15` (`FreeEngine.swift:41`). `WINELOADER`, `WINESERVER` and `WINEDLLPATH` follow automatically (`:45-62`).
+- `np_build` is unchanged, so the prefix check (`:186-204`) and the template id (`:504`) are shared by both trees. `:499` already logs `CX_ROOT`.
+
+At `:1096`:
+```sh
+nv=d; [ "${np_backend:-}" = d3dmetal ] && { export D3DM_MTL4="${D3DM_MTL4:-1}" D3DM_SUPPORT_DXR="${D3DM_SUPPORT_DXR:-1}"; [ "${D3DM_ENABLE_METALFX:-}" = 1 ] && nv=n,b; }
+[ -n "${np_backend:-}" ] && ovr="nvapi64,nvngx=$nv;"
+export WINEDLLOVERRIDES="${ovr:-}${WINEDLLOVERRIDES:+$WINEDLLOVERRIDES;}steamclient=n;steamclient64=n;lsteamclient=b"
+```
+User overrides come after the backend defaults, and the Steam trio still wins (`:1095`).
+
+At `:967`, restore the loop that fa62e6d removed: `for name in winemetal.dll nvapi64.dll nvngx.dll`. **[obs]** The `[ -f "$src" ]` check at `:969` makes it a no-op on the DXMT tree.
+
+## 6. Implementation plan
+1. `SupportPaths.swift`: add `gptk` and `d3dmetalRoot(forBuild:)` → `runners/d3dmetal-<build>/CrossOver` (next to `clonedRoot`, `:55-57`).
+2. New `Model/AppleGPTK.swift`: `importFrom(dmgOrFolder:)` (ditto, no re-sign) and `makeVariant(build:)` (§3).
+3. `RunnerSetup.swift`: after `patch` (`:84`), when `build.isFree` (`:71`) and an import exists, rebuild the variant. It then already has the patched ntdll and lsteamclient, so `verify_runner` (`compat_run.sh:922-945`, log-only) stays quiet. Engine updates replace the bundle (`FreeEngine.swift:198-201`), so rebuild then too.
+4. `compat_run.sh`: the three edits in §5. Don't edit `payload/run`; `Makefile:513` copies it from this file.
+5. `envcheck.sh`: after `:45`, assert the variant is chosen only when the framework exists, and that `nvapi64,nvngx=d` is set for DXMT.
+6. `StatusView.swift`: add an "Import D3DMetal…" row. Automatic D3D12 detection is skipped for now.
+7. `dxmt_export.c`: leave it alone unless the slot-0 risk shows up.
+
+## 7. Open gates (inspect the user's copy only; never execute or modify it)
+- **[unk]** Does `redist/lib/wine/x86_64-{windows,unix}` contain d3d12/dxgi/nvapi files? Are they builtin-marked, and does the set include `winemac.so` or `ntdll`? Maxyme copies only `external/` for every runtime it accepts, including plain wine-crossover (`setup-gptk4.sh:119-126`, `:172-173`, `:326-332`). Why is **[unk]**. Without Wine-side DLLs, the free engine has nothing that reaches D3DMetal.
+- **[unk]** Unixlib ABI: compare `nm -u` / `otool -L` of Apple's `.so` files against WineHQ 11.15. Maxyme targets Wine 8.0.1 / CX 23.7.1 (`setup-gptk4.sh:97`).
+- **[unk]** Other `macdrv_*` lookups: `strings libd3dshared.dylib | grep macdrv_`.
+- **[unk]** Does D3DMetal need CrossOver's Rosetta thread-state setup (`compat_run.sh:40`), which WineHQ never does?
+- **Runtime check:** with `WINEDEBUG=+loaddll`, d3d12 should load from `runners/d3dmetal-*`, and `shared.mm:605` should not appear in `notproton-wine.log` (`compat_run.sh:1305`).
+
+## Unverifiable (open)
+- That libd3dshared calls dlsym(RTLD_DEFAULT,"macdrv_functions") and asserts at shared.mm:605. This is known only from Maxyme's comment and README; the binary was not inspected.
+- How many macdrv_functions slots libd3dshared reads, whether it checks slot 0's return value, and whether it looks up other macdrv_* symbols
+- Whether the GPTK4 redist/lib/wine contains d3d12/dxgi/nvapi64/nvngx PE DLLs or unixlibs, and whether they are builtin-marked
+- Whether Apple's unix libraries are ABI-compatible with WineHQ 11.15 ntdll.so/win32u.so (Maxyme targets Wine 8.0.1 / CX 23.7.1, setup-gptk4.sh:97)
+- Whether D3DMetal needs the Rosetta thread-state initialization that CrossOver does with CX_APPLEGPTK_LIBD3DSHARED_PATH (compat_run.sh:40), which WineHQ never performs
+- macOS dlopen/RTLD_DEFAULT global-visibility semantics (platform behavior, not in repo)
+- Whether cp -c alone already preserves the wine.inf mtime (the -p flag makes this moot)
