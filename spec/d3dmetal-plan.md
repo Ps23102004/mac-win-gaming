@@ -126,3 +126,10 @@ At `:967`, restore the loop that fa62e6d removed: `for name in winemetal.dll nva
 - [obs] With that Wine, the pthread page fault is gone. Forza instead hits "Unhandled illegal instruction at 0x1457330CC" (RVA 0x7330CC, .text), with or without ROSETTA_ADVERTISE_AVX=1.
 - [obs] Bytes at that RVA are 33 ad 5b 6f 78 1d 1f b7 ... (not a normal instruction sequence).
 - [inf] Forza's executable likely carries anti-tamper protection that traps under Wine/Rosetta. AppleGamingWiki lists FH5 as unplayable even on CrossOver. Not fixable by swapping Wine builds; bypassing it would be circumventing DRM, which is out of scope.
+
+## 2026-10-10 attempt: port Apple's non-native-code-region hook to Wine 11.15
+- [obs] Apple's Wine (github.com/Gcenx/game-porting-toolkit, wine 7.7 fork, LGPL): ntdll/unix/loader.c init_non_native_support() dlopens @rpath/libd3dshared.dylib and resolves register_non_native_code_region + supports_non_native_code_regions; ntdll/loader.c:2300 calls pe_module_loaded(start,end) for every non-builtin PE module.
+- [obs] Ported Unix-side only (winemac-patch/0002-*.patch): loader.c init + notify_pe_module_loaded, virtual.c map_image_into_view hook (skips "Wine builtin DLL" signature). Built ntdll.so in scratch/wine-build-dual, identical 299 exported symbols to Gcenx's.
+- [obs] macOS gotchas: after install_name_tool/add_rpath the file must be re-signed (codesign -f -s -), AND replaced as a NEW file (rm then cp), or dyld reports "code signature does not cover entire file" from a cached vnode signature.
+- [obs] With the patch loaded in the d3dmetal runner, God of War still faults at 0x00007FF80863B1E3 (libsystem_pthread+0x31E3). lldb attach: a thread stopped in ntdll.so __wine_dbg_header with info==NULL (address 0x5c): a thread running Wine code without a Wine thread record.
+- [inf] Missing piece is probably how Apple threads get a Windows TEB / thread state (Apple's GFXT adapter ThreadCallback/D3DMetalWineThread, which is not in Apple's published Wine tree). Next: lldb launch-attach to capture the faulting thread's full backtrace before the Wine debugger dialog.
