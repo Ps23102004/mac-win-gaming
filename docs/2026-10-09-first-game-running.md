@@ -16,3 +16,7 @@ Display: Borderless, Output Resolution 1920x1080 (or lower), FSR 2.0 Off, Film G
 ## Open
 - Forza Horizon 5: illegal instruction in game code under Rosetta, unplayable on CrossOver too (AppleGamingWiki). Uninstall pending (Steam dialog needs a click).
 - The fresh users/parthsingh/Saved Games/God of War save (20 min played today) is kept; steamuser is now the active profile.
+
+## MetalFX 1080p to 4K (profile set, not visually verified)
+- Profile: d3d11.metalSpatialUpscaleFactor=2 + DXMT_METALFX_SPATIAL_SWAPCHAIN=1. Presenter multiplies the layer scale (dxmt_presenter.cpp:21), so the drawable becomes 2x the window size.
+- To use it: in-game Output 1920x1080, then Steam Properties must not override. Brightness check still pending: the window did not come to front during the test.
