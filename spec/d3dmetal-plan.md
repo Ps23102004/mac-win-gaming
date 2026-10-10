@@ -142,3 +142,11 @@ At `:967`, restore the loop that fa62e6d removed: `for name in winemetal.dll nva
 - [obs] Building the CW tree on this Mac fails in the host tools (tools/widl winnt.h: __aarch64__ branch selected, typedef conflicts), even with clang -arch x86_64 -std=gnu11 (tested: the flags give x86_64). Not solved; the cause is still open.
 - [next] Option A: finish the CW build (fix the host-tool header conflict, perhaps by building tools with a native x86_64 toolchain or a Rosetta shell), then use its ntdll.so + winemac.so as the D3DMetal engine and rebuild the detour for the new hashes.
 - [next] Option B: port the GPT_ABI_WRAPPER shim and the CW thread creation path into our 11.15 ntdll (smaller diff, unbuilt).
+
+## 2026-10-10 Option A progress: CodeWeavers Wine 25.1 source now BUILDS on macOS 27
+- Source: PhoenicisOrg/winecx (mirror of media.codeweavers.com/pub/crossover/source), tag winecx-25.1.0, scratch/winecx.
+- Root cause of the earlier build failure: configure's check "whether we need to define __aarch64__" returns yes on this Apple Silicon host even with CC="clang -arch x86_64", and adds -D__aarch64__ to every compile, selecting winnt.h's ARM64 branch. Fix: pass ac_cv_cpp_def___aarch64__=no to ./configure.
+- Working configure: PATH="/opt/homebrew/opt/bison/bin:/opt/homebrew/opt/flex/bin:$PATH" ./configure --enable-win64 --enable-archs=x86_64,i386 --without-x --without-freetype CC="clang -arch x86_64 -std=gnu11" OBJC="clang -arch x86_64" ac_cv_cpp_def___aarch64__=no; then make -k -j (4 test programs fail to link with mingw: harmless).
+- Result: make -k install DESTDIR=scratch/winecx-install prefix=/wine produced bin/wine, bin/wineserver, lib/wine/{x86_64-windows 987, i386-windows 1047}, 30 unix libs incl. ntdll.so + winemac.so (all x86_64). Unix libs land in lib/wine/aarch64-unix and must be renamed to x86_64-unix.
+- Not done: add D3DMetal (lib/external + redist dlls/sos from the user's GPTK dmg) and run with CX_APPLEGPTK_LIBD3DSHARED_PATH set. Auto mode blocked the combined mount+copy step.
+- Then still needed for the Steam path: rebuild lsteamclient/steam.exe against this tree (WINE_SRC), resolve+build ntdll detour for the new ntdll.dll hashes, pin the new build in SupportedRunner/NtdllPatcher, rebuild the app.
