@@ -112,3 +112,17 @@ At `:967`, restore the loop that fa62e6d removed: `for name in winemetal.dll nva
 - Whether D3DMetal needs the Rosetta thread-state initialization that CrossOver does with CX_APPLEGPTK_LIBD3DSHARED_PATH (compat_run.sh:40), which WineHQ never performs
 - macOS dlopen/RTLD_DEFAULT global-visibility semantics (platform behavior, not in repo)
 - Whether cp -c alone already preserves the wine.inf mtime (the -p flag makes this moot)
+
+## Run result 2026-10-09 (Forza Horizon 5, D3DMetal variant on WineHQ 11.15)
+- [obs] Game starts via d3dmetal-winehq-11.15 runner, then faults: null read at 0x7FF80863B1E3 on every launch (thread differs).
+- [obs] vmmap on the hung wine process: that address is inside /usr/lib/system/libsystem_pthread.dylib (+0x31E3), a macOS library, not a Windows DLL.
+- [inf] Matches open gate "D3DMetal needs CrossOver's Rosetta thread-state setup (CX_APPLEGPTK_LIBD3DSHARED_PATH)", which stock WineHQ never does. Fix path: a Wine ntdll.so carrying that init (CrossOver Wine source, LGPL), or Gcenx GPTK/CrossOver-source builds; needs a new pinned engine + detour + bridge ABI check.
+- [obs] WineHQ release build has trace messages compiled out: WINEDEBUG=+loaddll prints nothing.
+- [obs] After force-killing a game, Steam stays in WaitingPrevProcess and fails AppError_16; restart Steam before relaunching.
+- [obs] AppleGamingWiki rates FH5 "Unplayable" on CrossOver 26/Preview (2026-04-07): game-specific problems likely remain even with a correct Wine.
+
+## Gcenx GPTK 3.0-3 direct test, 2026-10-09 (scratch prefix, Forza exe, no Steam)
+- [obs] Gcenx Wine reports "wine-7.7 (Game Porting Toolkit 1.1)"; its ntdll loads libd3dshared and calls D3DMetalWineThread, which our runner lacks.
+- [obs] With that Wine, the pthread page fault is gone. Forza instead hits "Unhandled illegal instruction at 0x1457330CC" (RVA 0x7330CC, .text), with or without ROSETTA_ADVERTISE_AVX=1.
+- [obs] Bytes at that RVA are 33 ad 5b 6f 78 1d 1f b7 ... (not a normal instruction sequence).
+- [inf] Forza's executable likely carries anti-tamper protection that traps under Wine/Rosetta. AppleGamingWiki lists FH5 as unplayable even on CrossOver. Not fixable by swapping Wine builds; bypassing it would be circumventing DRM, which is out of scope.
