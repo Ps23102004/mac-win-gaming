@@ -150,3 +150,13 @@ At `:967`, restore the loop that fa62e6d removed: `for name in winemetal.dll nva
 - Result: make -k install DESTDIR=scratch/winecx-install prefix=/wine produced bin/wine, bin/wineserver, lib/wine/{x86_64-windows 987, i386-windows 1047}, 30 unix libs incl. ntdll.so + winemac.so (all x86_64). Unix libs land in lib/wine/aarch64-unix and must be renamed to x86_64-unix.
 - Not done: add D3DMetal (lib/external + redist dlls/sos from the user's GPTK dmg) and run with CX_APPLEGPTK_LIBD3DSHARED_PATH set. Auto mode blocked the combined mount+copy step.
 - Then still needed for the Steam path: rebuild lsteamclient/steam.exe against this tree (WINE_SRC), resolve+build ntdll detour for the new ntdll.dll hashes, pin the new build in SupportedRunner/NtdllPatcher, rebuild the app.
+
+## 2026-10-10 CodeWeavers Wine 25.1 as a D3DMetal engine — results
+- [obs] Runtime fixes for the scratch install (scratch/winecx-install/wine):
+  - CW hard-codes the loader name "wineloader" (loader.c:500, CW HACK 22144) -> add bin/wineloader (hard link to bin/wine); WINEDLLPATH must be set.
+  - D3DMetal: copy GPTK redist lib/external + x86_64-windows dlls + x86_64-unix sos, and symlink lib/wine/x86_64-unix/D3DMetal.framework -> ../../external/D3DMetal.framework (else "Failed to dlopen D3DMetal", shared.mm:1629). Set CX_APPLEGPTK_LIBD3DSHARED_PATH.
+- [obs] **God of War run directly on this Wine + D3DMetal: no libsystem_pthread crash, no assertion.** The game exits without Steam (expected: no Steam bridge in a direct run). Prefix boots (785 system32 files).
+- [obs] Steam bridge compatibility: lsteamclient.so needs ntdll_get_dos_file_name / ntdll_get_unix_file_name (Wine 11 exports). Added to the CW tree (winemac-patch/0003-*.patch) on top of its own unix_to_nt_file_name / nt_to_unix_file_name; rebuilt ntdll.so exports both. lsteamclient.dll's 5 ntdll.dll imports + __wine_unix_call_dispatcher all present.
+- [obs] Detours: resolve.py (needs capstone; .venv) resolves both arches. i386 detour32-cxwine-25.1.bin builds and applies cleanly. x86_64: resolver picks hook 0x45567 "test r12,r12" (3 bytes, followed by je) -> apply.py asserts (needs >=5 bytes).
+- [inf] Proposed x86_64 site: 0x45579 "mov r8d,[r13+0x34]; test r8d,r8d" (7 bytes, no relative branches, reached on both paths, wm in rbx, load_path rsp+0xc0, resume 0x45580; shim replays stolen bytes last so flags survive for the following je). Building that payload was blocked by auto mode; needs the user to run it or allow it.
+- Remaining after the detour: runner layout (CrossOver-shaped bundle, loader at lib/wine/x86_64-unix/wine + bin/wineloader), RunnerBuild/NtdllPatcher pins, app rebuild, then the God of War test through Steam.
