@@ -1,0 +1,18 @@
+--- ../../../apartment.c.before	2026-10-10 17:26:57
++++ apartment.c	2026-10-10 17:26:57
+@@ -1331,10 +1331,11 @@
+         return S_OK;
+ 
+     EnterCriticalSection(&apt_cs);
+-    if (apt || mta)
+-        hr = apartment_increment_mta_usage(&data->implicit_mta_cookie);
+-    else
+-        hr = CO_E_NOTINITIALIZED;
++    /* Join the MTA implicitly even when no apartment exists yet. Games such as
++     * Spider-Man Remastered call RoGetActivationFactory() from threads that never
++     * initialised COM and rely on an MTA that some other component created on
++     * Windows; failing with CO_E_NOTINITIALIZED makes them abort. */
++    hr = apartment_increment_mta_usage(&data->implicit_mta_cookie);
+     LeaveCriticalSection(&apt_cs);
+ 
+     if (FAILED(hr))

@@ -1,0 +1,108 @@
+--- ../../../wintypes-main.c.before	2026-10-10 17:22:25
++++ main.c	2026-10-10 17:22:26
+@@ -173,7 +173,10 @@
+     if (!type_name)
+         return E_INVALIDARG;
+ 
+-    return E_NOTIMPL;
++    /* Report the API as absent instead of failing: callers (for example
++     * Spider-Man Remastered) treat E_NOTIMPL as fatal, FALSE as "unsupported". */
++    *value = FALSE;
++    return S_OK;
+ }
+ 
+ static HRESULT STDMETHODCALLTYPE api_information_statics_IsMethodPresent(
+@@ -185,7 +188,10 @@
+     if (!type_name)
+         return E_INVALIDARG;
+ 
+-    return E_NOTIMPL;
++    /* Report the API as absent instead of failing: callers (for example
++     * Spider-Man Remastered) treat E_NOTIMPL as fatal, FALSE as "unsupported". */
++    *value = FALSE;
++    return S_OK;
+ }
+ 
+ static HRESULT STDMETHODCALLTYPE api_information_statics_IsMethodPresentWithArity(
+@@ -199,7 +205,10 @@
+     if (!type_name)
+         return E_INVALIDARG;
+ 
+-    return E_NOTIMPL;
++    /* Report the API as absent instead of failing: callers (for example
++     * Spider-Man Remastered) treat E_NOTIMPL as fatal, FALSE as "unsupported". */
++    *value = FALSE;
++    return S_OK;
+ }
+ 
+ static HRESULT STDMETHODCALLTYPE api_information_statics_IsEventPresent(
+@@ -211,7 +220,10 @@
+     if (!type_name)
+         return E_INVALIDARG;
+ 
+-    return E_NOTIMPL;
++    /* Report the API as absent instead of failing: callers (for example
++     * Spider-Man Remastered) treat E_NOTIMPL as fatal, FALSE as "unsupported". */
++    *value = FALSE;
++    return S_OK;
+ }
+ 
+ static HRESULT STDMETHODCALLTYPE api_information_statics_IsPropertyPresent(
+@@ -223,7 +235,10 @@
+     if (!type_name)
+         return E_INVALIDARG;
+ 
+-    return E_NOTIMPL;
++    /* Report the API as absent instead of failing: callers (for example
++     * Spider-Man Remastered) treat E_NOTIMPL as fatal, FALSE as "unsupported". */
++    *value = FALSE;
++    return S_OK;
+ }
+ 
+ static HRESULT STDMETHODCALLTYPE api_information_statics_IsReadOnlyPropertyPresent(
+@@ -236,7 +251,10 @@
+     if (!type_name)
+         return E_INVALIDARG;
+ 
+-    return E_NOTIMPL;
++    /* Report the API as absent instead of failing: callers (for example
++     * Spider-Man Remastered) treat E_NOTIMPL as fatal, FALSE as "unsupported". */
++    *value = FALSE;
++    return S_OK;
+ }
+ 
+ static HRESULT STDMETHODCALLTYPE api_information_statics_IsWriteablePropertyPresent(
+@@ -248,7 +266,10 @@
+     if (!type_name)
+         return E_INVALIDARG;
+ 
+-    return E_NOTIMPL;
++    /* Report the API as absent instead of failing: callers (for example
++     * Spider-Man Remastered) treat E_NOTIMPL as fatal, FALSE as "unsupported". */
++    *value = FALSE;
++    return S_OK;
+ }
+ 
+ static HRESULT STDMETHODCALLTYPE api_information_statics_IsEnumNamedValuePresent(
+@@ -260,7 +281,10 @@
+     if (!enum_type_name)
+         return E_INVALIDARG;
+ 
+-    return E_NOTIMPL;
++    /* Report the API as absent instead of failing: callers (for example
++     * Spider-Man Remastered) treat E_NOTIMPL as fatal, FALSE as "unsupported". */
++    *value = FALSE;
++    return S_OK;
+ }
+ 
+ static HRESULT STDMETHODCALLTYPE api_information_statics_IsApiContractPresentByMajor(
+@@ -286,7 +310,8 @@
+     if (!contract_name)
+         return E_INVALIDARG;
+ 
+-    return E_NOTIMPL;
++    *value = is_api_contract_present( contract_name, major_version );
++    return S_OK;
+ }
+ 
+ static const struct IApiInformationStaticsVtbl api_information_statics_vtbl =

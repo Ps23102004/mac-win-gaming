@@ -1,0 +1,37 @@
+diff --git a/dlls/ntdll/unix/signal_x86_64.c b/dlls/ntdll/unix/signal_x86_64.c
+index 8195602..752e7d6 100644
+--- a/dlls/ntdll/unix/signal_x86_64.c
++++ b/dlls/ntdll/unix/signal_x86_64.c
+@@ -32,6 +32,7 @@
+ #include <stdlib.h>
+ #include <stdarg.h>
+ #include <stdio.h>
++#include <dlfcn.h>
+ #include <sys/types.h>
+ #include <sys/mman.h>
+ #include <unistd.h>
+@@ -2076,6 +2077,24 @@ static void segv_handler( int signal, siginfo_t *siginfo, void *sigcontext )
+     rec.ExceptionAddress = (void *)RIP_sig(ucontext);
+     save_context( &context, ucontext );
+ 
++    if (!RIP_sig(ucontext)) /* DEBUG: null call, show who called */
++    {
++        ULONG64 *sp = (ULONG64 *)RSP_sig(ucontext);
++        fprintf( stderr, "NULLCALL rsp=%llx stack: %llx %llx %llx %llx %llx %llx %llx %llx\n",
++                 (ULONG64)sp, sp[0], sp[1], sp[2], sp[3], sp[4], sp[5], sp[6], sp[7] );
++        {
++            int k;
++            for (k = 0; k < 8; k++)
++            {
++                Dl_info di;
++                if (dladdr( (void *)sp[k], &di ))
++                    fprintf( stderr, "NULLCALL sp[%d]=%llx in %s (%s) sym=%s+%llx\n", k, sp[k],
++                             di.dli_fname ? di.dli_fname : "?", "dl", di.dli_sname ? di.dli_sname : "?",
++                             di.dli_saddr ? sp[k] - (ULONG64)di.dli_saddr : 0ULL );
++            }
++        }
++    }
++
+     switch(TRAP_sig(ucontext))
+     {
+     case TRAP_x86_OFLOW:   /* Overflow exception */

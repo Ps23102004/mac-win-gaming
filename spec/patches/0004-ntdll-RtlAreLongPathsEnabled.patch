@@ -1,0 +1,31 @@
+--- ../path.c.before-longpaths	2026-10-10 14:42:11
++++ dlls/ntdll/path.c	2026-10-10 14:42:18
+@@ -797,6 +797,18 @@
+     status = NtQueryAttributesFile(&attr, &basic_info);
+     RtlFreeUnicodeString( &nt_name );
+     return !status;
++}
++
++
++/******************************************************************
++ *		RtlAreLongPathsEnabled   (NTDLL.@)
++ *
++ * Apps (for example the Epic Games Launcher) call this without checking that
++ * it exists. Report long-path support as off so they use ordinary paths.
++ */
++BOOLEAN WINAPI RtlAreLongPathsEnabled(void)
++{
++    return FALSE;
+ }
+ 
+ 
+--- ../ntdll.spec.before-longpaths	2026-10-10 14:42:11
++++ dlls/ntdll/ntdll.spec	2026-10-10 14:42:18
+@@ -525,6 +525,7 @@
+ @ stdcall RtlAreAnyAccessesGranted(long long)
+ @ stdcall RtlAreBitsClear(ptr long long)
+ @ stdcall RtlAreBitsSet(ptr long long)
++@ stdcall RtlAreLongPathsEnabled()
+ # @ stub RtlAssert2
+ @ stdcall RtlAssert(ptr ptr long str)
+ # @ stub RtlCancelTimer

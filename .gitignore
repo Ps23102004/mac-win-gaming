@@ -2,3 +2,12 @@ re/artifacts/
 re/src/
 *.zip
 build/
+.venv/
+
+# added 2026-10-25 for first push
+scratch/
+build-NotProton-free.app/
+.serena/
+backups/
+src/engine/
+*.log
